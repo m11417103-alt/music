@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>音樂製作大師 V4.2 (專業微調版) - 互動創作遊戲</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap');
+        body { font-family: 'Noto+Sans+TC', sans-serif; background-color: #0f172a; color: #f8fafc; overflow-x: hidden; }
+        .step-active { border-bottom: 4px solid #3b82f6; color: #3b82f6; }
+        
+        /* 鋼琴與鼓組網格樣式 */
+        #piano-layer { display: grid; grid-template-columns: repeat(16, 1fr); grid-template-rows: repeat(12, 1fr); width: 100%; height: 100%; }
+        #drum-layer { display: grid; grid-template-columns: repeat(16, 1fr); grid-template-rows: repeat(2, 1fr); width: 100%; height: 100%; }
+        
+        /* 加入 user-select: none 防止手機長按時反白網格 */
+        .drum-cell, .grid-cell { border: 1px solid rgba(51, 65, 85, 0.4); transition: all 0.1s; cursor: pointer; position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+        .drum-cell:hover, .grid-cell:hover { background-color: rgba(255, 255, 255, 0.1); }
+        
+        .kick-active { background-color: #f97316; box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.3), 0 0 10px #f97316; }
+        .snare-active { background-color: #22c55e; box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.3), 0 0 10px #22c55e; }
+        .measure-line { border-left: 2px solid rgba(148, 163, 184, 0.5) !important; }
+        
+        input[type=range] { accent-color: #3b82f6; }
+
+        /* 自訂美化捲軸 */
+        ::-webkit-scrollbar { height: 8px; width: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col relative">
+
+    <!-- 隱藏的右鍵/長按微調選單 -->
+    <div id="pitch-menu" class="hidden fixed z-50 bg-slate-800 border border-slate-600 rounded-lg shadow-2xl overflow-hidden flex flex-col min-w-[140px]">
+        <div class="px-3 py-1.5 bg-slate-900 text-xs font-bold text-slate-400 border-b border-slate-700 text-center">調整音調</div>
+        <button class="px-4 py-2.5 hover:bg-slate-700 text-white text-left transition font-medium text-sm" onclick="setPitchOffset(2)">+1 (升一全音)</button>
+        <button class="px-4 py-2.5 hover:bg-slate-700 text-white text-left transition font-medium text-sm" onclick="setPitchOffset(1)">+0.5 (升半音)</button>
+        <button class="px-4 py-2.5 hover:bg-slate-700 text-slate-400 text-left transition border-y border-slate-700 font-medium text-sm" onclick="setPitchOffset(0)">0 (恢復原音)</button>
+        <button class="px-4 py-2.5 hover:bg-slate-700 text-white text-left transition font-medium text-sm" onclick="setPitchOffset(-1)">-0.5 (降半音)</button>
+        <button class="px-4 py-2.5 hover:bg-slate-700 text-white text-left transition font-medium text-sm" onclick="setPitchOffset(-2)">-1 (降一全音)</button>
+    </div>
+
+    <header class="p-4 md:p-6 bg-slate-900 shadow-xl">
+        <h1 class="text-2xl md:text-3xl font-bold text-center mb-4 md:mb-6 text-blue-400">音樂製作大師 V4.2 🎵</h1>
+        <div class="flex justify-center gap-3 md:gap-8 text-sm md:text-lg font-medium flex-wrap">
+            <div id="step-tab-1" class="pb-2 step-active cursor-default">1. 節奏</div>
+            <div id="step-tab-2" class="pb-2 text-slate-500 cursor-default">2. 和弦</div>
+            <div id="step-tab-3" class="pb-2 text-slate-500 cursor-default">3. 旋律</div>
+        </div>
+    </header>
+
+    <main class="flex-grow p-3 sm:p-4 md:p-8 max-w-5xl mx-auto w-full flex flex-col">
+        <!-- 控制區 -->
+        <div class="flex flex-col items-center mb-6 md:mb-8 space-y-4 w-full">
+            <div class="flex flex-col sm:flex-row justify-center space-y-3 sm:space-y-0 sm:space-x-4 w-full sm:w-auto">
+                <button id="play-btn" class="w-full sm:w-auto bg-green-600 hover:bg-green-500 px-8 py-3 rounded-full font-bold text-lg md:text-xl flex items-center justify-center shadow-lg transition">
+                    <span id="play-icon" class="mr-2">▶</span> 播放全部
+                </button>
+                <button id="reset-btn" class="w-full sm:w-auto bg-slate-700 hover:bg-slate-600 px-6 py-3 rounded-full font-medium transition">
+                    重設
+                </button>
+            </div>
+            <div class="flex items-center justify-between sm:justify-center space-x-4 bg-slate-800 px-6 py-3 rounded-xl border border-slate-700 w-full sm:w-auto shadow-sm">
+                <span class="text-slate-400 font-bold text-sm md:text-base whitespace-nowrap">BPM: <span id="bpm-display" class="text-white">120</span></span>
+                <input type="range" id="bpm-slider" min="60" max="200" value="120" class="w-full sm:w-48">
+            </div>
+        </div>
+
+        <!-- 第一步 -->
+        <section id="step-1" class="space-y-6 flex-1">
+            <div class="bg-slate-800 p-4 md:p-6 rounded-2xl border border-slate-700 shadow-md">
+                <div class="flex flex-col md:flex-row md:justify-between items-start md:items-center mb-4 space-y-4 md:space-y-0">
+                    <h2 class="text-lg md:text-xl font-bold text-blue-300">設定鼓組節奏</h2>
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center space-y-3 sm:space-y-0 sm:space-x-3 w-full md:w-auto">
+                        <div class="flex items-center justify-between sm:justify-start space-x-2 text-sm text-slate-400 bg-slate-700/50 p-2 md:p-0 md:bg-transparent rounded-lg">
+                            <span>🔈 音量</span>
+                            <input type="range" id="vol-drum" min="0" max="1.5" step="0.05" value="1" class="w-24">
+                        </div>
+                        <select id="drum-sound" class="w-full sm:w-auto bg-slate-700 text-white font-bold py-2 px-3 rounded-lg border border-slate-600 focus:outline-none focus:border-blue-400 cursor-pointer">
+                            <option value="standard">標準流行 (Standard)</option>
+                            <option value="electronic">電子 808 (Electronic)</option>
+                            <option value="acoustic">原聲鼓 (Acoustic)</option>
+                            <option value="lofi">低傳真 (Lo-Fi)</option>
+                            <option value="synthpop">復古合成 (Synth-Pop)</option>
+                            <option value="hardstyle">硬派重擊 (Hardstyle)</option>
+                            <option value="minimal">極簡點擊 (Minimal)</option>
+                            <option value="deephouse">深沉浩室 (Deep House)</option>
+                        </select>
+                        <select id="drum-preset" class="w-full sm:w-auto bg-slate-700 text-white font-bold py-2 px-3 rounded-lg border border-slate-600 focus:outline-none focus:border-blue-400 cursor-pointer">
+                            <option value="">-- 自訂節拍 --</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="w-full overflow-x-auto bg-slate-900 rounded-lg border border-slate-700">
+                    <div class="flex min-w-[720px] h-32 relative">
+                        <div class="w-16 flex flex-col border-r border-slate-700 bg-slate-800 z-20 sticky left-0 shadow-[2px_0_10px_rgba(0,0,0,0.3)]">
+                            <div class="flex-1 flex items-center justify-center text-sm font-bold text-green-400 border-b border-slate-700">小鼓</div>
+                            <div class="flex-1 flex items-center justify-center text-sm font-bold text-orange-400">大鼓</div>
+                        </div>
+                        <div class="flex-1 relative">
+                            <div id="drum-layer"></div>
+                            <div id="drum-playhead" class="absolute top-0 bottom-0 w-1 bg-yellow-400 shadow-[0_0_10px_#facc15] z-10 left-0 pointer-events-none transition-all duration-75"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mt-4 flex flex-col sm:flex-row justify-between items-start sm:items-center text-sm space-y-3 sm:space-y-0">
+                    <p class="text-slate-400 italic">點擊方格加入大鼓或小鼓，可自由編排節奏。</p>
+                    <button id="clear-drum" class="w-full sm:w-auto text-red-400 border border-red-400/30 px-4 py-2 rounded hover:bg-red-400/10 transition">清空節奏</button>
+                </div>
+            </div>
+            <div class="flex justify-end pt-4">
+                <button onclick="goToStep(2)" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 px-8 py-3 rounded-lg font-bold text-base shadow-lg transition">下一步：設定和弦 →</button>
+            </div>
+        </section>
+
+        <!-- 第二步 -->
+        <section id="step-2" class="hidden space-y-6 flex-1">
+            <div class="bg-slate-800 p-4 md:p-6 rounded-2xl border border-slate-700 shadow-md">
+                <div class="flex flex-col md:flex-row md:justify-between items-start md:items-center mb-4 space-y-4 md:space-y-0">
+                    <h2 class="text-lg md:text-xl font-bold text-blue-300">設定四小節和弦</h2>
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center space-y-3 sm:space-y-0 sm:space-x-3 w-full md:w-auto">
+                        <div class="flex items-center justify-between sm:justify-start space-x-2 text-sm text-slate-400 bg-slate-700/50 p-2 md:p-0 md:bg-transparent rounded-lg">
+                            <span>🔈 音量</span>
+                            <input type="range" id="vol-chord" min="0" max="1.5" step="0.05" value="1" class="w-24">
+                        </div>
+                        <select id="chord-inst" class="w-full sm:w-auto bg-slate-700 text-white font-bold py-2 px-3 rounded-lg border border-slate-600 focus:outline-none focus:border-blue-400 cursor-pointer">
+                            <option value="rhodes">柔音電鋼琴</option>
+                            <option value="marimba">溫暖木琴 (Marimba)</option>
+                            <option value="pluck">合成撥弦 (Synth Pluck)</option>
+                            <option value="warmpad">溫暖墊音 (Warm Pad)</option>
+                            <option value="brass">80s 銅管 (Synth Brass)</option>
+                            <option value="choir">人聲合唱 (Choir Pad)</option>
+                            <option value="clavinet">放克鍵盤 (Clavinet)</option>
+                            <option value="glassbell">琉璃鐘聲 (Glass Bell)</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="mb-6 bg-slate-700/40 p-4 rounded-xl border border-slate-600">
+                    <label class="block text-sm text-slate-300 mb-2 font-bold">🌟 快速套用：常見和弦進行</label>
+                    <select id="progression-preset" class="w-full bg-slate-800 text-white p-3 rounded-lg border border-slate-600 focus:outline-none focus:border-blue-400 cursor-pointer">
+                        <option value="" disabled selected>-- 請選擇一個和弦進行範本 --</option>
+                        <option value="none">-- 無 (None) --</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4" id="chord-selectors-container"></div>
+            </div>
+            <div class="flex justify-between items-center pt-4 space-x-4">
+                <button onclick="goToStep(1)" class="w-1/3 sm:w-auto text-slate-400 hover:text-white font-bold px-4 py-3 bg-slate-800 rounded-lg border border-slate-700 transition">← 返回</button>
+                <button onclick="goToStep(3)" class="flex-1 sm:flex-none w-2/3 sm:w-auto bg-blue-600 hover:bg-blue-500 px-8 py-3 rounded-lg font-bold text-base shadow-lg transition text-center">下一步：譜寫旋律 →</button>
+            </div>
+        </section>
+
+        <!-- 第三步 -->
+        <section id="step-3" class="hidden space-y-6 flex-1">
+            <div class="bg-slate-800 p-4 md:p-6 rounded-2xl border border-slate-700 shadow-md">
+                <div class="flex flex-col md:flex-row md:justify-between items-start md:items-center mb-4 space-y-4 md:space-y-0">
+                    <h2 class="text-lg md:text-xl font-bold text-blue-300">鋼琴旋律編輯</h2>
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center space-y-3 sm:space-y-0 sm:space-x-3 w-full md:w-auto">
+                        
+                        <button id="draw-mode-btn" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-6 rounded-lg shadow-md transition whitespace-nowrap text-sm md:text-base border border-indigo-400">
+                            整拍
+                        </button>
+
+                        <div class="flex items-center justify-between sm:justify-start space-x-2 text-sm text-slate-400 bg-slate-700/50 p-2 md:p-0 md:bg-transparent rounded-lg">
+                            <span>🔈 音量</span>
+                            <input type="range" id="vol-melody" min="0" max="1.5" step="0.05" value="1" class="w-20">
+                        </div>
+                        <select id="melody-inst" class="w-full sm:w-auto bg-slate-700 text-white font-bold py-2 px-3 rounded-lg border border-slate-600 focus:outline-none focus:border-blue-400 cursor-pointer">
+                            <option value="piano">純淨鋼琴</option>
+                            <option value="musicbox">八音盒</option>
+                            <option value="8bit">復古 8-Bit</option>
+                            <option value="flute">悠揚長笛 (Flute)</option>
+                            <option value="leadsynth">領奏合成器 (Lead Synth)</option>
+                            <option value="vibraphone">顫音琴 (Vibraphone)</option>
+                            <option value="guitar">木吉他 (Acoustic Guitar)</option>
+                            <option value="whistle">口哨聲 (Whistle)</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="w-full overflow-x-auto bg-slate-900 rounded-lg border border-slate-700">
+                    <div class="relative min-w-[720px] h-[350px] md:h-[400px]">
+                        <div id="piano-layer"></div>
+                        <div id="playhead" class="absolute top-0 bottom-0 w-1 bg-yellow-400 shadow-[0_0_10px_#facc15] z-10 left-0 pointer-events-none transition-all duration-75"></div>
+                    </div>
+                </div>
+                
+                <div class="mt-4 flex flex-col md:flex-row justify-between items-start md:items-center text-sm space-y-4 md:space-y-0">
+                    <p class="text-slate-400 italic">點擊加入音符：<span class="text-pink-400 font-bold">高音</span>、<span class="text-blue-400 font-bold">中音</span>、<span class="text-emerald-400 font-bold">低音</span>。<br>
+                    <span class="text-xs text-amber-400 font-bold">★ 專業微調：在網格上點擊「右鍵」或「長按」可升降半音與全音！</span></p>
+                    <div class="flex space-x-3 w-full md:w-auto justify-end">
+                        <button id="clear-piano" class="flex-1 md:flex-none text-red-400 border border-red-400/30 px-4 py-2 rounded hover:bg-red-400/10 transition text-center">清空</button>
+                        <button id="export-btn" onclick="exportToWAV()" class="flex-1 md:flex-none bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-5 py-2 rounded shadow-lg transition text-center">📥 匯出 WAV</button>
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-start pt-4">
+                <button onclick="goToStep(2)" class="w-full sm:w-auto text-slate-400 hover:text-white font-bold px-6 py-3 bg-slate-800 rounded-lg border border-slate-700 transition">← 返回</button>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // --- 音樂數據庫 ---
+        let BPM = 120;
+        
+        const CHORDS_DB = {
+            'C': [48, 52, 55], 'Cm': [48, 51, 55], 'C#': [49, 53, 56], 'C#m': [49, 52, 56],
+            'D': [50, 54, 57], 'Dm': [50, 53, 57], 'Eb': [51, 55, 58], 'Ebm': [51, 54, 58],
+            'E': [52, 56, 59], 'Em': [52, 55, 59], 'F': [53, 57, 60], 'Fm': [53, 56, 60],
+            'F#': [54, 58, 61], 'F#m': [54, 57, 61], 'G': [55, 59, 62], 'Gm': [55, 58, 62],
+            'Ab': [56, 60, 63], 'Abm': [56, 59, 63], 'A': [57, 61, 64], 'Am': [57, 60, 64],
+            'Bb': [58, 62, 65], 'Bbm': [58, 61, 65], 'B': [59, 63, 66], 'Bm': [59, 62, 66]
+        };
+
+        const DRUM_PATTERNS = [
+            { name: "基本流行", kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], snare: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0] },
+            { name: "搖滾重拍", kick: [1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0], snare: [0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1] },
+            { name: "放克動感", kick: [1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0], snare: [0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0] },
+            { name: "舞曲 4/4", kick: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0], snare: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0] },
+            { name: "嘻哈碎拍", kick: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0], snare: [0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1] },
+            { name: "雷鬼律動", kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], snare: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] },
+            { name: "實驗節拍", kick: [1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1], snare: [0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0] },
+            { name: "爵士風格", kick: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0], snare: [0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0] },
+            { name: "電子極簡", kick: [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0], snare: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0] },
+            { name: "重金屬", kick: [1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1, 0], snare: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0] }
+        ];
+
+        const PROGRESSIONS = [
+            { name: "流行百搭 (I-V-vi-IV)", chords: ['C', 'G', 'Am', 'F'] },
+            { name: "卡農進行 (I-V-vi-iii)", chords: ['C', 'G', 'Am', 'Em'] },
+            { name: "經典老歌 (I-vi-IV-V)", chords: ['C', 'Am', 'F', 'G'] },
+            { name: "日本王道 (IV-V-iii-vi)", chords: ['F', 'G', 'Em', 'Am'] },
+            { name: "史詩悲壯 (vi-IV-I-V)", chords: ['Am', 'F', 'C', 'G'] },
+            { name: "憂鬱小調 (i-VII-VI-VII)", chords: ['Am', 'G', 'F', 'G'] },
+            { name: "爵士二五一 (ii-V-I-vi)", chords: ['Dm', 'G', 'C', 'Am'] },
+            { name: "鄉村民謠 (I-IV-I-V)", chords: ['C', 'F', 'C', 'G'] },
+            { name: "R&B 抒情 (IV-III-vi-I)", chords: ['F', 'E', 'Am', 'C'] },
+            { name: "搖滾精神 (I-bVII-IV-I)", chords: ['C', 'Bb', 'F', 'C'] },
+            { name: "迷幻下行 (i-v-VI-III)", chords: ['Am', 'Em', 'F', 'C'] },
+            { name: "輕鬆悠閒 (I-ii-IV-V)", chords: ['C', 'Dm', 'F', 'G'] },
+            { name: "懸疑暗黑 (i-VI-iv-V)", chords: ['Am', 'F', 'Dm', 'E'] },
+            { name: "陽光希望 (IV-I-V-vi)", chords: ['F', 'C', 'G', 'Am'] },
+            { name: "圓舞曲風 (I-IV-V-V)", chords: ['C', 'F', 'G', 'G'] },
+            { name: "藍調根基 (I-I-IV-V)", chords: ['C', 'C', 'F', 'G'] },
+            { name: "流行順階 (I-ii-iii-IV)", chords: ['C', 'Dm', 'Em', 'F'] },
+            { name: "夢幻氛圍 (IV-iv-I-I)", chords: ['F', 'Fm', 'C', 'C'] },
+            { name: "西班牙風 (i-VII-VI-V)", chords: ['Am', 'G', 'F', 'E'] },
+            { name: "勝利凱旋 (bVI-bVII-I-I)", chords: ['Ab', 'Bb', 'C', 'C'] }
+        ];
+
+        // --- 色階字典，確保 Tailwind 能正確載入並支援音調深淺變化 ---
+        const CELL_COLORS = {
+            emerald: {
+                '-2': 'bg-emerald-300 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#6ee7b7]', // 更淺
+                '-1': 'bg-emerald-400 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#34d399]', // 淺
+                 '0': 'bg-emerald-500 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#10b981]', // 預設
+                 '1': 'bg-emerald-600 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#059669]', // 深
+                 '2': 'bg-emerald-700 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#047857]'  // 更深
+            },
+            blue: {
+                '-2': 'bg-blue-300 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#93c5fd]',
+                '-1': 'bg-blue-400 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#60a5fa]',
+                 '0': 'bg-blue-500 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#3b82f6]',
+                 '1': 'bg-blue-600 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#2563eb]',
+                 '2': 'bg-blue-700 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#1d4ed8]'
+            },
+            pink: {
+                '-2': 'bg-pink-300 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#f9a8d4]',
+                '-1': 'bg-pink-400 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#f472b6]',
+                 '0': 'bg-pink-500 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#ec4899]',
+                 '1': 'bg-pink-600 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#db2777]',
+                 '2': 'bg-pink-700 shadow-[inset_0_0_15px_rgba(255,255,255,0.5),_0_0_10px_#be185d]'
+            }
+        };
+
+        // --- 狀態控制 ---
+        let audioCtx = null;
+        let isPlaying = false;
+        let currentStep = 1;
+        let currentDrumPattern = { kick: Array(16).fill(0), snare: Array(16).fill(0) };
+        let selectedChords = ['none', 'none', 'none', 'none'];
+        
+        let pianoNotes = []; 
+        let notePitchOffsets = {}; // 儲存網格的音調微調 (格式 "x-y" -> -2, -1, 1, 2)
+        let activeMenuCell = null; // 當前正被右鍵選單控制的網格
+
+        let timerID = null;
+        let currentTick = 0; 
+        let activeChordOscillators = []; 
+        
+        let volDrum = 1.0;
+        let volChord = 1.0;
+        let volMelody = 1.0;
+        let drawMode = 'full'; // 'full' 或 'half'
+
+        // --- 初始化 ---
+        function init() {
+            const slider = document.getElementById('bpm-slider');
+            slider.oninput = (e) => {
+                BPM = e.target.value;
+                document.getElementById('bpm-display').innerText = BPM;
+                if (isPlaying) { stopPlayback(); startPlayback(); }
+            };
+
+            // 畫筆模式切換
+            document.getElementById('draw-mode-btn').onclick = (e) => {
+                if (drawMode === 'full') {
+                    drawMode = 'half';
+                    e.target.innerText = '半拍';
+                    e.target.classList.replace('bg-indigo-600', 'bg-pink-600');
+                    e.target.classList.replace('hover:bg-indigo-500', 'hover:bg-pink-500');
+                    e.target.classList.replace('border-indigo-400', 'border-pink-400');
+                } else {
+                    drawMode = 'full';
+                    e.target.innerText = '整拍';
+                    e.target.classList.replace('bg-pink-600', 'bg-indigo-600');
+                    e.target.classList.replace('hover:bg-pink-500', 'hover:bg-indigo-500');
+                    e.target.classList.replace('border-pink-400', 'border-indigo-400');
+                }
+            };
+
+            document.getElementById('vol-drum').oninput = (e) => volDrum = parseFloat(e.target.value);
+            document.getElementById('vol-chord').oninput = (e) => volChord = parseFloat(e.target.value);
+            document.getElementById('vol-melody').oninput = (e) => volMelody = parseFloat(e.target.value);
+
+            const drumPresetSelect = document.getElementById('drum-preset');
+            DRUM_PATTERNS.forEach((p, i) => {
+                const opt = document.createElement('option');
+                opt.value = i;
+                opt.innerText = p.name;
+                drumPresetSelect.appendChild(opt);
+            });
+            
+            drumPresetSelect.onchange = (e) => {
+                if(e.target.value !== "") loadDrumPreset(e.target.value);
+            };
+
+            const drumLayer = document.getElementById('drum-layer');
+            for (let r = 0; r < 2; r++) { 
+                for (let c = 0; c < 16; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = "drum-cell";
+                    if (c % 4 === 0) cell.classList.add('measure-line');
+                    cell.id = `drum-cell-${r}-${c}`;
+                    cell.onclick = () => toggleDrumNote(r, c);
+                    drumLayer.appendChild(cell);
+                }
+            }
+            
+            document.getElementById('clear-drum').onclick = () => {
+                currentDrumPattern.kick = Array(16).fill(0);
+                currentDrumPattern.snare = Array(16).fill(0);
+                document.getElementById('drum-preset').value = "";
+                updateDrumGridUI();
+            };
+
+            loadDrumPreset(0); 
+            drumPresetSelect.value = "0";
+
+            const chordContainer = document.getElementById('chord-selectors-container');
+            for (let i = 0; i < 4; i++) {
+                const div = document.createElement('div');
+                div.className = "bg-slate-700/30 p-2 md:p-3 rounded-lg border border-slate-600/50";
+                div.innerHTML = `<label class="block text-xs text-slate-400 mb-1 text-center">小節 ${i+1}</label>
+                                 <select id="chord-select-${i}" class="w-full bg-slate-700 p-2 rounded border border-slate-500 font-bold text-center cursor-pointer"></select>`;
+                const select = div.querySelector('select');
+                
+                const noneOpt = document.createElement('option');
+                noneOpt.value = 'none'; noneOpt.innerText = '無 (None)';
+                if (selectedChords[i] === 'none') noneOpt.selected = true;
+                select.appendChild(noneOpt);
+
+                const majorChords = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+                const minorChords = ['Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'Abm', 'Am', 'Bbm', 'Bm'];
+
+                const optgroupMajor = document.createElement('optgroup');
+                optgroupMajor.label = '大調 (Major)';
+                majorChords.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c; opt.innerText = c;
+                    if (c === selectedChords[i]) opt.selected = true;
+                    optgroupMajor.appendChild(opt);
+                });
+
+                const optgroupMinor = document.createElement('optgroup');
+                optgroupMinor.label = '小調 (Minor)';
+                minorChords.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c; opt.innerText = c;
+                    if (c === selectedChords[i]) opt.selected = true;
+                    optgroupMinor.appendChild(opt);
+                });
+
+                select.appendChild(optgroupMajor);
+                select.appendChild(optgroupMinor);
+
+                select.onchange = (e) => {
+                    selectedChords[i] = e.target.value;
+                    document.getElementById('progression-preset').value = ""; 
+                };
+                chordContainer.appendChild(div);
+            }
+
+            const progSelect = document.getElementById('progression-preset');
+            PROGRESSIONS.forEach((prog, idx) => {
+                const opt = document.createElement('option');
+                opt.value = idx;
+                opt.innerText = `${prog.name} [ ${prog.chords.join(' - ')} ]`;
+                progSelect.appendChild(opt);
+            });
+
+            progSelect.onchange = (e) => {
+                if (e.target.value === "") return;
+                if (e.target.value === "none") {
+                    for (let i = 0; i < 4; i++) {
+                        selectedChords[i] = 'none';
+                        document.getElementById(`chord-select-${i}`).value = 'none';
+                    }
+                    return;
+                }
+                const newChords = PROGRESSIONS[e.target.value].chords;
+                for (let i = 0; i < 4; i++) {
+                    selectedChords[i] = newChords[i];
+                    document.getElementById(`chord-select-${i}`).value = newChords[i];
+                }
+            };
+
+            const pianoLayer = document.getElementById('piano-layer');
+            for (let y = 11; y >= 0; y--) { 
+                for (let x = 0; x < 16; x++) {
+                    const cell = document.createElement('div');
+                    cell.id = `cell-${x}-${y}`;
+                    
+                    // --- 右鍵與長按事件處理 (音調微調) ---
+                    let pressTimer;
+                    let isLongPress = false;
+
+                    cell.oncontextmenu = (e) => { 
+                        e.preventDefault(); 
+                        e.stopPropagation(); 
+                        showPitchMenu(e.clientX, e.clientY, x, y); 
+                    };
+                    
+                    cell.ontouchstart = (e) => {
+                        isLongPress = false;
+                        // 立即快取座標，避免在 setTimeout 中遺失
+                        const touchX = e.touches[0].clientX;
+                        const touchY = e.touches[0].clientY;
+                        
+                        pressTimer = window.setTimeout(() => { 
+                            isLongPress = true;
+                            showPitchMenu(touchX, touchY, x, y); 
+                        }, 500); 
+                    };
+                    
+                    cell.ontouchend = () => clearTimeout(pressTimer);
+                    cell.ontouchmove = () => clearTimeout(pressTimer);
+
+                    cell.onclick = (e) => {
+                        if (isLongPress) {
+                            e.stopPropagation(); // 避免長按放開時誤關選單
+                            return; // 避免長按後誤觸發開關
+                        }
+                        toggleNote(x, y);
+                    };
+
+                    pianoLayer.appendChild(cell);
+                    updatePianoCell(x, y);
+                }
+            }
+
+            // 點擊空白處關閉選單
+            document.addEventListener('click', (e) => {
+                const menu = document.getElementById('pitch-menu');
+                if (!menu.classList.contains('hidden') && !menu.contains(e.target)) {
+                    closePitchMenu();
+                }
+            });
+
+            document.getElementById('play-btn').onclick = togglePlay;
+            document.getElementById('reset-btn').onclick = resetGame;
+            document.getElementById('clear-piano').onclick = () => {
+                pianoNotes = [];
+                notePitchOffsets = {}; // 同時清空所有自訂音調
+                for (let x = 0; x < 16; x++) for (let y = 0; y < 12; y++) updatePianoCell(x, y);
+            };
+        }
+
+        // --- 鼓組網格控制 ---
+        function loadDrumPreset(idx) {
+            const p = DRUM_PATTERNS[idx];
+            currentDrumPattern.kick = [...p.kick];
+            currentDrumPattern.snare = [...p.snare];
+            updateDrumGridUI();
+        }
+
+        function toggleDrumNote(r, c) {
+            if (r === 0) { 
+                currentDrumPattern.snare[c] = currentDrumPattern.snare[c] ? 0 : 1;
+                if (!isPlaying && currentDrumPattern.snare[c]) { initAudio(); playSnare(); }
+            } else { 
+                currentDrumPattern.kick[c] = currentDrumPattern.kick[c] ? 0 : 1;
+                if (!isPlaying && currentDrumPattern.kick[c]) { initAudio(); playKick(); }
+            }
+            document.getElementById('drum-preset').value = ""; 
+            updateDrumGridUI();
+        }
+
+        function updateDrumGridUI() {
+            for(let c = 0; c < 16; c++) {
+                const snareCell = document.getElementById(`drum-cell-0-${c}`);
+                if(currentDrumPattern.snare[c]) snareCell.classList.add('snare-active');
+                else snareCell.classList.remove('snare-active');
+
+                const kickCell = document.getElementById(`drum-cell-1-${c}`);
+                if(currentDrumPattern.kick[c]) kickCell.classList.add('kick-active');
+                else kickCell.classList.remove('kick-active');
+            }
+        }
+
+        function goToStep(step) {
+            document.getElementById(`step-${currentStep}`).classList.add('hidden');
+            document.getElementById(`step-tab-${currentStep}`).classList.replace('step-active', 'text-slate-500');
+            currentStep = step;
+            document.getElementById(`step-${currentStep}`).classList.remove('hidden');
+            document.getElementById(`step-tab-${currentStep}`).classList.replace('text-slate-500', 'step-active');
+        }
+
+        // --- 音調微調選單 (右鍵/長按) ---
+        function showPitchMenu(posX, posY, x, y) {
+            activeMenuCell = `${x}-${y}`;
+            const menu = document.getElementById('pitch-menu');
+            menu.classList.remove('hidden');
+            
+            // 避免選單超出螢幕
+            if (posX + menu.offsetWidth > window.innerWidth) posX -= menu.offsetWidth;
+            if (posY + menu.offsetHeight > window.innerHeight) posY -= menu.offsetHeight;
+
+            menu.style.left = `${posX}px`;
+            menu.style.top = `${posY}px`;
+        }
+
+        function setPitchOffset(semitones) {
+            if (activeMenuCell) {
+                const [x, y] = activeMenuCell.split('-').map(Number);
+                
+                // 如果該網格還沒有音符，我們自動幫玩家補上一個整拍的音符
+                if (!pianoNotes.some(k => k.startsWith(`${x}-${y}-`))) {
+                    pianoNotes.push(`${x}-${y}-full`);
+                }
+
+                if (semitones === 0) {
+                    delete notePitchOffsets[activeMenuCell];
+                } else {
+                    notePitchOffsets[activeMenuCell] = semitones;
+                }
+                
+                updatePianoCell(x, y);
+                
+                if (!isPlaying) {
+                    initAudio();
+                    playMelodyTone(getSmartFreq(y, x, semitones), 0.4, 0.4);
+                }
+            }
+            closePitchMenu();
+        }
+
+        function closePitchMenu() {
+            document.getElementById('pitch-menu').classList.add('hidden');
+            activeMenuCell = null;
+        }
+
+        // --- 鋼琴網格控制 (半拍邏輯與顏色) ---
+        function toggleNote(x, y) {
+            const leftKey = `${x}-${y}-0`;
+            const rightKey = `${x}-${y}-1`;
+            const fullKey = `${x}-${y}-full`; 
+            
+            const hasLeft = pianoNotes.includes(leftKey);
+            const hasRight = pianoNotes.includes(rightKey);
+            const hasFull = pianoNotes.includes(fullKey);
+
+            if (drawMode === 'full') {
+                if (hasLeft || hasRight || hasFull) {
+                    pianoNotes = pianoNotes.filter(k => k !== leftKey && k !== rightKey && k !== fullKey);
+                    delete notePitchOffsets[`${x}-${y}`]; // 清除音符時一併清除微調設定
+                } else {
+                    pianoNotes.push(fullKey);
+                    if (!isPlaying) { initAudio(); playMelodyTone(getSmartFreq(y, x, notePitchOffsets[`${x}-${y}`]||0), 0.4, 0.4); }
+                }
+            } else {
+                if (hasFull) {
+                    pianoNotes = pianoNotes.filter(k => k !== fullKey);
+                    pianoNotes.push(leftKey);
+                    if (!isPlaying) { initAudio(); playMelodyTone(getSmartFreq(y, x, notePitchOffsets[`${x}-${y}`]||0), 0.15, 0.4); }
+                } else {
+                    pianoNotes = pianoNotes.filter(k => k !== leftKey && k !== rightKey); 
+                    
+                    if (!hasLeft && !hasRight) {
+                        pianoNotes.push(leftKey);
+                        if (!isPlaying) { initAudio(); playMelodyTone(getSmartFreq(y, x, notePitchOffsets[`${x}-${y}`]||0), 0.15, 0.4); }
+                    } else if (hasLeft && !hasRight) {
+                        pianoNotes.push(rightKey);
+                        if (!isPlaying) { initAudio(); playMelodyTone(getSmartFreq(y, x, notePitchOffsets[`${x}-${y}`]||0), 0.15, 0.4); }
+                    } else if (!hasLeft && hasRight) {
+                        pianoNotes.push(leftKey, rightKey);
+                        if (!isPlaying) { initAudio(); playMelodyTone(getSmartFreq(y, x, notePitchOffsets[`${x}-${y}`]||0), 0.15, 0.4); }
+                    } else {
+                        // 4th 點擊清空時，也一併清空音調微調
+                        delete notePitchOffsets[`${x}-${y}`];
+                    }
+                }
+            }
+            updatePianoCell(x, y);
+        }
+
+        function updatePianoCell(x, y) {
+            const cell = document.getElementById(`cell-${x}-${y}`);
+            const hasLeft = pianoNotes.includes(`${x}-${y}-0`);
+            const hasRight = pianoNotes.includes(`${x}-${y}-1`);
+            const hasFull = pianoNotes.includes(`${x}-${y}-full`);
+            
+            const cellOffset = notePitchOffsets[`${x}-${y}`] || 0;
+            
+            let baseClass = "grid-cell relative";
+            if (x % 4 === 0) baseClass += " measure-line";
+            
+            // 決定基本色系
+            let colorFamily = '';
+            if (y < 4) colorFamily = 'emerald';
+            else if (y < 8) colorFamily = 'blue';
+            else colorFamily = 'pink';
+
+            // 取得對應音調深淺的顏色
+            let colorClass = CELL_COLORS[colorFamily][cellOffset.toString()];
+            
+            // 將微調數值轉換為文字標籤
+            let offsetText = '';
+            if (cellOffset === -2) offsetText = '-1';
+            else if (cellOffset === -1) offsetText = '-0.5';
+            else if (cellOffset === 1) offsetText = '+0.5';
+            else if (cellOffset === 2) offsetText = '+1';
+
+            const textOverlay = offsetText ? `<div class="absolute inset-0 flex items-center justify-center text-[10px] md:text-xs font-bold text-white drop-shadow-md z-10 pointer-events-none">${offsetText}</div>` : '';
+
+            cell.innerHTML = '';
+
+            if (hasFull) {
+                cell.className = `${baseClass} ${colorClass}`;
+                cell.innerHTML = textOverlay;
+            } else {
+                cell.className = baseClass;
+                if (hasLeft && hasRight) {
+                    cell.innerHTML = `
+                        <div class="absolute left-0 top-0 bottom-0 w-1/2 ${colorClass} border-r-2 border-slate-900 rounded-l-sm"></div>
+                        <div class="absolute right-0 top-0 bottom-0 w-1/2 ${colorClass} rounded-r-sm"></div>
+                        ${textOverlay}
+                    `;
+                } else if (hasLeft) {
+                    cell.innerHTML = `<div class="absolute left-0 top-0 bottom-0 w-1/2 ${colorClass} rounded-sm"></div>${textOverlay}`;
+                } else if (hasRight) {
+                    cell.innerHTML = `<div class="absolute right-0 top-0 bottom-0 w-1/2 ${colorClass} rounded-sm"></div>${textOverlay}`;
+                }
+            }
+        }
+
+        // --- 音訊處理 ---
+        function initAudio() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+        function playKick(time, ctx, drumType) {
+            if (volDrum <= 0) return;
+            if (!ctx) ctx = audioCtx;
+            if (time === undefined) time = ctx.currentTime;
+            if (!drumType) drumType = document.getElementById('drum-sound').value;
+
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            const filter = ctx.createBiquadFilter(); 
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(20000, time);
+            
+            let sFreq = 150, eFreq = 0.01, dur = 0.1, vol = 1, type = 'sine';
+
+            switch(drumType) {
+                case 'electronic': sFreq=200; eFreq=40; dur=0.3; break;
+                case 'acoustic': sFreq=100; eFreq=0.01; dur=0.15; vol=0.8; break;
+                case 'lofi': sFreq=120; eFreq=0.01; dur=0.1; filter.frequency.setValueAtTime(400, time); break;
+                case 'synthpop': sFreq=180; eFreq=0.01; dur=0.08; type='triangle'; break;
+                case 'hardstyle': sFreq=150; eFreq=20; dur=0.35; type='square'; vol=0.5; filter.frequency.setValueAtTime(1000, time); filter.frequency.exponentialRampToValueAtTime(50, time + 0.3); break;
+                case 'minimal': sFreq=300; eFreq=0.01; dur=0.04; vol=0.7; break;
+                case 'deephouse': sFreq=100; eFreq=25; dur=0.25; vol=1.2; break;
+            }
+
+            osc.type = type; osc.frequency.setValueAtTime(sFreq, time); osc.frequency.exponentialRampToValueAtTime(eFreq, time + dur);
+            g.gain.setValueAtTime(Math.max(0.001, vol * volDrum), time); g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+            
+            osc.connect(filter); filter.connect(g); g.connect(ctx.destination);
+            osc.start(time); osc.stop(time + dur);
+        }
+
+        function playSnare(time, ctx, drumType) {
+            if (volDrum <= 0) return;
+            if (!ctx) ctx = audioCtx;
+            if (time === undefined) time = ctx.currentTime;
+            if (!drumType) drumType = document.getElementById('drum-sound').value;
+
+            const buffer = ctx.createBuffer(1, ctx.sampleRate * 0.2, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+            const src = ctx.createBufferSource(); src.buffer = buffer;
+            const filter = ctx.createBiquadFilter(); const g = ctx.createGain();
+
+            let dur = 0.05, vol = 0.3, fType = 'highpass', fFreq = 1000;
+            switch(drumType) {
+                case 'electronic': dur=0.1; fType='bandpass'; fFreq=2500; vol=0.4; break;
+                case 'acoustic': dur=0.1; vol=0.5; fType='highpass'; fFreq=800; break;
+                case 'lofi': dur=0.15; vol=0.6; fType='lowpass'; fFreq=1500; break;
+                case 'synthpop': dur=0.08; vol=0.4; fType='highpass'; fFreq=3000; break;
+                case 'hardstyle': dur=0.15; vol=0.6; fType='bandpass'; fFreq=1500; break;
+                case 'minimal': dur=0.02; vol=0.3; fType='highpass'; fFreq=5000; break;
+                case 'deephouse': dur=0.1; vol=0.35; fType='bandpass'; fFreq=1200; break;
+            }
+
+            filter.type = fType; filter.frequency.setValueAtTime(fFreq, time);
+            g.gain.setValueAtTime(Math.max(0.001, vol * volDrum), time); g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+
+            src.connect(filter); filter.connect(g); g.connect(ctx.destination);
+            src.start(time); src.stop(time + dur);
+        }
+
+        function startChordSelected(chordName, time, ctx) {
+            if (!chordName || chordName === 'none') return; 
+            const inst = document.getElementById('chord-inst').value;
+            if (inst === 'rhodes') startSoftRhodesChord(chordName, time, ctx);
+            else if (inst === 'marimba') startMarimbaChord(chordName, time, ctx);
+            else if (inst === 'pluck') startSynthPluckChord(chordName, time, ctx);
+            else if (inst === 'warmpad') startWarmPadChord(chordName, time, ctx);
+            else if (inst === 'brass') startBrassChord(chordName, time, ctx);
+            else if (inst === 'choir') startChoirChord(chordName, time, ctx);
+            else if (inst === 'clavinet') startClavinetChord(chordName, time, ctx);
+            else if (inst === 'glassbell') startGlassBellChord(chordName, time, ctx);
+        }
+
+        function startSoftRhodesChord(chordName, time, ctx) {
+            if (volChord <= 0) return; if (!ctx) ctx = audioCtx; if (time === undefined) time = ctx.currentTime;
+            if (ctx === audioCtx) stopActiveChords();
+            const notes = CHORDS_DB[chordName]; const duration = (60 / BPM) * 1.0;
+            notes.forEach(m => {
+                const osc = ctx.createOscillator(); const tine = ctx.createOscillator();
+                const g = ctx.createGain(); const tineGain = ctx.createGain();
+                const baseFreq = midiToFreq(m);
+                osc.type = 'sine'; osc.frequency.setValueAtTime(baseFreq, time);
+                tine.type = 'triangle'; tine.frequency.setValueAtTime(baseFreq * 4, time); 
+                const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.setValueAtTime(1500, time);
+                g.gain.setValueAtTime(0.001, time); g.gain.linearRampToValueAtTime(0.12 * volChord, time + 0.05); g.gain.exponentialRampToValueAtTime(Math.max(0.001, 0.06 * volChord), time + duration);
+                tineGain.gain.setValueAtTime(Math.max(0.001, 0.05 * volChord), time); tineGain.gain.exponentialRampToValueAtTime(0.001, time + 0.1);
+                osc.connect(g); tine.connect(tineGain); tineGain.connect(g); g.connect(filter); filter.connect(ctx.destination);
+                osc.start(time); tine.start(time); osc.stop(time + duration); tine.stop(time + duration);
+                if (ctx === audioCtx) activeChordOscillators.push(osc, tine);
+            });
+        }
+
+        function startMarimbaChord(chordName, time, ctx) {
+            if (volChord <= 0) return; if (!ctx) ctx = audioCtx; if (time === undefined) time = ctx.currentTime;
+            if (ctx === audioCtx) stopActiveChords();
+            const notes = CHORDS_DB[chordName]; const duration = (60 / BPM) * 1.0;
+            notes.forEach(m => {
+                const osc = ctx.createOscillator(); const g = ctx.createGain();
+                osc.type = 'sine'; osc.frequency.setValueAtTime(midiToFreq(m), time);
+                g.gain.setValueAtTime(0.001, time); g.gain.linearRampToValueAtTime(0.18 * volChord, time + 0.01); g.gain.exponentialRampToValueAtTime(0.001, time + duration);
+                osc.connect(g); g.connect(ctx.destination);
+                osc.start(time); osc.stop(time + duration);
+                if (ctx === audioCtx) activeChordOscillators.push(osc);
+            });
+        }
+
+        function startSynthPluckChord(chordName, time, ctx) {
+            if (volChord <= 0) return; if (!ctx) ctx = audioCtx; if (time === undefined) time = ctx.currentTime;
+            if (ctx === audioCtx) stopActiveChords();
+            const notes = CHORDS_DB[chordName]; const duration = (60 / BPM) * 1.0;
+            notes.forEach(m => {
+                const osc = ctx.createOscillator(); const filter = ctx.createBiquadFilter(); const g = ctx.createGain();
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(midiToFreq(m), time);
+                filter.type = 'lowpass'; filter.frequency.setValueAtTime(3000, time); filter.frequency.exponentialRampToValueAtTime(300, time + 0.3); 
+                g.gain.setValueAtTime(0.001, time); g.gain.linearRampToValueAtTime(0.1 * volChord, time + 0.02); g.gain.exponentialRampToValueAtTime(0.001, time + duration);
+                osc.connect(filter); filter.connect(g); g.connect(ctx.destination);
+                osc.start(time); osc.stop(time + duration);
+                if (ctx === audioCtx) activeChordOscillators.push(osc);
+            });
+        }
+
+        function startWarmPadChord(chordName, time, ctx) {
+            if (volChord <= 0) return; if (!ctx) ctx = audioCtx; if (time === undefined) time = ctx.currentTime;
+            if (ctx === audioCtx) stopActiveChords();
+            const notes = CHORDS_DB[chordName]; const duration = (60 / BPM) * 1.0;
+            notes.forEach(m => {
+                const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.setValueAtTime(midiToFreq(m), time);
+                const osc2 = ctx.createOscillator(); osc2.type = 'triangle'; osc2.frequency.setValueAtTime(midiToFreq(m - 12), time); 
+                const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.setValueAtTime(800, time);
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.001, time); g.gain.linearRampToValueAtTime(0.1 * volChord, time + 0.3); g.gain.exponentialRampToValueAtTime(Math.max(0.001, 0.05 * volChord), time + duration);
+                osc.connect(filter); osc2.connect(filter); filter.connect(g); g.connect(ctx.destination);
+                osc.start(time); osc2.start(time); osc.stop(time + duration); osc2.stop(time + duration);
+                if (ctx === audioCtx) activeChordOscillators.push(osc, osc2);
+            });
+        }
+
+        function startBrassChord(chordName, time, ctx) {
+            if (volChord <= 0) return; if (!ctx) ctx = audioCtx; if (time === undefined) time = ctx.currentTime;
+            if (ctx === audioCtx) stopActiveChords();
+            const notes = CHORDS_DB[chordName]; const duration = (60 / BPM) * 1.0;
+            notes.forEach(m => {
+                const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(midiToFreq(m), time);
+                const osc2 = ctx.createOscillator(); osc2.type = 'sawtooth'; osc2.frequency.setValueAtTime(midiToFreq(m) * 1.01, time);
+                const filter = ctx.createBiquadFilter(); filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(500, time); filter.frequency.linearRampToValueAtTime(3000, time + 0.1); filter.frequency.exponentialRampToValueAtTime(800, time + duration);
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.001, time); g.gain.linearRampToValueAtTime(0.08 * volChord, time + 0.05); g.gain.exponentialRampToValueAtTime(Math.max(0.001, 0.02 * volChord), time + duration);
+                osc.connect(filter); osc2.connect(filter); filter.connect(g); g.connect(ctx.destination);
+                osc.start(time); osc2.start(time); osc.stop(time + duration); osc2.stop(time + duration);
+                if (ctx === audioCtx) activeChordOscillators.push(osc, osc2);
+            });
+        }
+
+        function startChoirChord(chordName, time, ctx) {
+            if (volChord <= 0) return; if (!ctx) ctx = audioCtx; if (time === undefined) time = ctx.currentTime;
+            if (ctx === audioCtx) stopActiveChords();
+            const notes = CHORDS_DB[chordName]; const duration = (60 / BPM) * 1.0;
+            notes.forEach(m => {
+                const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(midiToFreq(m), time);
+                const filter = ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.setValueAtTime(1200, time); filter.Q.value = 3;
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.001, time); g.gain.linearRampToValueAtTime(0.15 * volChord, time + 0.4); g.gain.exponentialRampToValueAtTime(Math.max(0.001, 0.05 * volChord), time + duration);
+                osc.connect(filter); filter.connect(g); g.connect(ctx.destination);
+                osc.start(time); osc.stop(time + duration);
+                if (ctx === audioCtx) activeChordOscillators.push(osc);
+            });
+        }
+
+        function startClavinetChord(chordName, time, ctx) {
+            if (volChord <= 0) return; if (!ctx) ctx = audioCtx; if (time === undefined) time = ctx.currentTime;
+            if (ctx === audioCtx) stopActiveChords();
+            const notes = CHORDS_DB[chordName]; const duration = (60 / BPM) * 1.0;
+            notes.forEach(m => {
+                const osc = ctx.createOscillator(); osc.type = 'square'; osc.frequency.setValueAtTime(midiToFreq(m), time);
+                const filter = ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.setValueAtTime(400, time);
+                const g = ctx.createGain();
+                g.gain.setValueAtTime(0.001, time); g.gain.linearRampToValueAtTime(0.08 * volChord, time + 0.02); g.gain.exponentialRampToValueAtTime(Math.max(0.001, 0.01 * volChord), time + duration * 0.5);
+                osc.connect(filter); filter.connect(g); g.connect(ctx.destination);
+                osc.start(time); osc.stop(time + duration);
+                if (ctx === audioCtx) activeChordOscillators.push(osc);
+            });
+        }
+
+        function startGlassBellChord(chordName, time, ctx) {
+            if (volChord <= 0) return; if (!ctx) ctx = audioCtx; if (time === undefined) time = ctx.currentTime;
+            if (ctx === audioCtx) stopActiveChords();
+            const notes = CHORDS_DB[chordName]; const duration = (60 / BPM) * 1.0;
+            notes.forEach(m => {
+                const freq = midiToFreq(m);
+                const osc1 = ctx.createOscillator(); osc1.type = 'sine'; osc1.frequency.setValueAtTime(freq, time);
+                const osc2 = ctx.createOscillator(); osc2.type = 'sine'; osc2.frequency.setValueAtTime(freq * 2.76, time); 
+                const g1 = ctx.createGain(); const g2 = ctx.createGain(); const masterG = ctx.createGain();
+                g1.gain.setValueAtTime(0.001, time); g1.gain.linearRampToValueAtTime(1, time + 0.01); g1.gain.exponentialRampToValueAtTime(0.001, time + duration);
+                g2.gain.setValueAtTime(0.001, time); g2.gain.linearRampToValueAtTime(0.5, time + 0.01); g2.gain.exponentialRampToValueAtTime(0.001, time + duration * 0.4);
+                masterG.gain.value = 0.1 * volChord;
+                osc1.connect(g1); g1.connect(masterG); osc2.connect(g2); g2.connect(masterG); masterG.connect(ctx.destination);
+                osc1.start(time); osc2.start(time); osc1.stop(time + duration); osc2.stop(time + duration);
+                if (ctx === audioCtx) activeChordOscillators.push(osc1, osc2);
+            });
+        }
+
+        function playMelodyTone(freq, dur, vol, time, ctx) {
+            if (volMelody <= 0) return; if (!ctx) ctx = audioCtx; if (time === undefined) time = ctx.currentTime;
+            const inst = document.getElementById('melody-inst').value;
+            const masterGain = ctx.createGain(); masterGain.connect(ctx.destination);
+            
+            if (inst === 'piano') {
+                const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.setValueAtTime(freq, time);
+                masterGain.gain.setValueAtTime(Math.max(0.001, vol * volMelody), time); masterGain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+                osc.connect(masterGain); osc.start(time); osc.stop(time + dur);
+            } else if (inst === 'musicbox') {
+                const osc = ctx.createOscillator(); osc.type = 'triangle'; osc.frequency.setValueAtTime(freq * 2, time); 
+                masterGain.gain.setValueAtTime(Math.max(0.001, vol * 0.8 * volMelody), time); masterGain.gain.linearRampToValueAtTime(0, time + dur * 1.2); 
+                osc.connect(masterGain); osc.start(time); osc.stop(time + Math.max(dur, dur * 1.2));
+            } else if (inst === '8bit') {
+                const osc = ctx.createOscillator(); osc.type = 'square'; osc.frequency.setValueAtTime(freq, time);
+                masterGain.gain.setValueAtTime(Math.max(0.001, vol * 0.25 * volMelody), time); masterGain.gain.exponentialRampToValueAtTime(0.001, time + dur * 0.6); 
+                osc.connect(masterGain); osc.start(time); osc.stop(time + dur);
+            } else if (inst === 'flute') {
+                const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.setValueAtTime(freq, time);
+                const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.setValueAtTime(5, time);
+                const lfoGain = ctx.createGain(); lfoGain.gain.setValueAtTime(10, time);
+                lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+                masterGain.gain.setValueAtTime(0.001, time); masterGain.gain.linearRampToValueAtTime(vol * volMelody, time + 0.05); masterGain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+                osc.connect(masterGain); osc.start(time); lfo.start(time); osc.stop(time + dur); lfo.stop(time + dur);
+            } else if (inst === 'leadsynth') {
+                const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(freq, time);
+                const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.setValueAtTime(3000, time);
+                masterGain.gain.setValueAtTime(Math.max(0.001, vol * 0.5 * volMelody), time); masterGain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+                osc.connect(filter); filter.connect(masterGain); osc.start(time); osc.stop(time + dur);
+            } else if (inst === 'vibraphone') {
+                const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.setValueAtTime(freq, time);
+                const tremolo = ctx.createOscillator(); tremolo.type = 'sine'; tremolo.frequency.setValueAtTime(6, time);
+                const tremoloGain = ctx.createGain(); tremoloGain.gain.setValueAtTime(vol * 0.4 * volMelody, time);
+                masterGain.gain.setValueAtTime(vol * 0.6 * volMelody, time); masterGain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+                tremolo.connect(tremoloGain.gain); osc.connect(tremoloGain); tremoloGain.connect(masterGain);
+                osc.start(time); tremolo.start(time); osc.stop(time + dur); tremolo.stop(time + dur);
+            } else if (inst === 'guitar') {
+                const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(freq, time);
+                const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.setValueAtTime(4000, time); filter.frequency.exponentialRampToValueAtTime(200, time + 0.2);
+                masterGain.gain.setValueAtTime(Math.max(0.001, vol * 0.8 * volMelody), time); masterGain.gain.exponentialRampToValueAtTime(0.001, time + dur * 0.8);
+                osc.connect(filter); filter.connect(masterGain); osc.start(time); osc.stop(time + dur);
+            } else if (inst === 'whistle') {
+                const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.setValueAtTime(freq * 2, time); 
+                const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.setValueAtTime(6, time);
+                const lfoGain = ctx.createGain(); lfoGain.gain.setValueAtTime(15, time);
+                lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+                masterGain.gain.setValueAtTime(0.001, time); masterGain.gain.linearRampToValueAtTime(vol * 0.6 * volMelody, time + 0.1); masterGain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+                osc.connect(masterGain); osc.start(time); lfo.start(time); osc.stop(time + dur); lfo.stop(time + dur);
+            }
+        }
+
+        function stopActiveChords() {
+            activeChordOscillators.forEach(osc => { try { osc.stop(); } catch(e){} });
+            activeChordOscillators = [];
+        }
+
+        function getSmartFreq(y, x, semiOffset = 0) {
+            const measure = Math.floor(x / 4);
+            let chordName = selectedChords[measure];
+            if (!chordName || chordName === 'none') chordName = 'C'; 
+            const chordNotes = CHORDS_DB[chordName];
+            const noteInChord = chordNotes[y % chordNotes.length];
+            const octaveOffset = Math.floor(y / chordNotes.length) * 12;
+            return midiToFreq(noteInChord + octaveOffset + 12 + semiOffset);
+        }
+
+        // --- 主循環 ---
+        function stepLogic() {
+            const subTick = currentTick % 32; 
+            const beatTick = Math.floor(subTick / 2); 
+            const isHalfBeat = (subTick % 2 !== 0);
+            
+            const measure = Math.floor(beatTick / 4);
+            const drumSound = document.getElementById('drum-sound').value;
+
+            if (!isHalfBeat) {
+                if (currentDrumPattern.kick[beatTick]) {
+                    playKick(undefined, undefined, drumSound);
+                    startChordSelected(selectedChords[measure]);
+                }
+                if (currentDrumPattern.snare[beatTick]) {
+                    playSnare(undefined, undefined, drumSound);
+                }
+            }
+
+            pianoNotes.forEach(key => {
+                const parts = key.split('-');
+                const x = Number(parts[0]);
+                const y = Number(parts[1]);
+                const type = parts[2]; 
+                
+                const offset = notePitchOffsets[`${x}-${y}`] || 0;
+
+                if (x === beatTick) {
+                    if (type === 'full' && !isHalfBeat) {
+                        playMelodyTone(getSmartFreq(y, x, offset), 0.4, 0.4); 
+                    } else if (type === (isHalfBeat ? '1' : '0')) {
+                        playMelodyTone(getSmartFreq(y, x, offset), 0.2, 0.4); 
+                    }
+                }
+            });
+
+            document.getElementById('playhead').style.left = `${(subTick / 32) * 100}%`;
+            document.getElementById('drum-playhead').style.left = `${(subTick / 32) * 100}%`;
+            currentTick++;
+        }
+
+        function togglePlay() {
+            initAudio();
+            if (isPlaying) stopPlayback(); else startPlayback();
+        }
+
+        function startPlayback() {
+            const interval = (60 / BPM) / 4 * 1000; 
+            timerID = setInterval(stepLogic, interval);
+            document.getElementById('play-icon').innerText = '⏹';
+            isPlaying = true;
+        }
+
+        function stopPlayback() {
+            clearInterval(timerID);
+            stopActiveChords();
+            document.getElementById('play-icon').innerText = '▶';
+            isPlaying = false;
+        }
+
+        function resetGame() {
+            stopPlayback();
+            currentTick = 0; pianoNotes = []; notePitchOffsets = {}; BPM = 120;
+            document.getElementById('bpm-slider').value = 120;
+            document.getElementById('bpm-display').innerText = 120;
+            
+            document.getElementById('vol-drum').value = 1; volDrum = 1.0;
+            document.getElementById('vol-chord').value = 1; volChord = 1.0;
+            document.getElementById('vol-melody').value = 1; volMelody = 1.0;
+            document.getElementById('drum-sound').value = 'standard';
+            
+            drawMode = 'full';
+            const drawBtn = document.getElementById('draw-mode-btn');
+            drawBtn.innerText = '整拍';
+            drawBtn.className = "bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-6 rounded-lg shadow-md transition whitespace-nowrap text-sm md:text-base border border-indigo-400";
+
+            selectedChords = ['none', 'none', 'none', 'none'];
+            document.getElementById('progression-preset').value = "";
+            for (let i = 0; i < 4; i++) {
+                const select = document.getElementById(`chord-select-${i}`);
+                if (select) select.value = 'none';
+            }
+
+            document.getElementById('playhead').style.left = '0%';
+            document.getElementById('drum-playhead').style.left = '0%';
+            for (let x = 0; x < 16; x++) for (let y = 0; y < 12; y++) updatePianoCell(x, y);
+            
+            document.getElementById('drum-preset').value = "0";
+            loadDrumPreset(0);
+
+            goToStep(1);
+        }
+
+        // --- WAV 離線渲染與匯出功能 ---
+        async function exportToWAV() {
+            const btn = document.getElementById('export-btn');
+            const originalText = btn.innerText;
+            btn.innerText = '處理中...';
+            btn.disabled = true;
+
+            try {
+                const stepTime = (60 / BPM) / 4; 
+                const totalDuration = stepTime * 32; 
+                const sampleRate = 44100;
+                const drumSound = document.getElementById('drum-sound').value;
+                
+                const offlineCtx = new OfflineAudioContext(1, sampleRate * totalDuration, sampleRate);
+
+                for (let subTick = 0; subTick < 32; subTick++) {
+                    const time = subTick * stepTime;
+                    const beatTick = Math.floor(subTick / 2);
+                    const isHalfBeat = (subTick % 2 !== 0);
+
+                    if (!isHalfBeat) {
+                        const measure = Math.floor(beatTick / 4);
+                        if (currentDrumPattern.kick[beatTick]) {
+                            playKick(time, offlineCtx, drumSound);
+                            startChordSelected(selectedChords[measure], time, offlineCtx);
+                        }
+                        if (currentDrumPattern.snare[beatTick]) {
+                            playSnare(time, offlineCtx, drumSound);
+                        }
+                    }
+
+                    pianoNotes.forEach(key => {
+                        const parts = key.split('-');
+                        const x = Number(parts[0]);
+                        const y = Number(parts[1]);
+                        const type = parts[2];
+                        const offset = notePitchOffsets[`${x}-${y}`] || 0;
+                        
+                        if (x === beatTick) {
+                            if (type === 'full' && !isHalfBeat) {
+                                playMelodyTone(getSmartFreq(y, x, offset), stepTime * 3.0, 0.4, time, offlineCtx);
+                            } else if (type === (isHalfBeat ? '1' : '0')) {
+                                playMelodyTone(getSmartFreq(y, x, offset), stepTime * 1.5, 0.4, time, offlineCtx);
+                            }
+                        }
+                    });
+                }
+
+                const renderedBuffer = await offlineCtx.startRendering();
+                
+                setTimeout(() => {
+                    try {
+                        const wavBlob = audioBufferToWav(renderedBuffer);
+                        const url = URL.createObjectURL(wavBlob);
+                        const a = document.createElement('a');
+                        a.style.display = 'none';
+                        a.href = url;
+                        a.download = 'My_Masterpiece.wav'; 
+                        document.body.appendChild(a);
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        document.body.removeChild(a);
+                    } catch (err) {
+                        console.error(err);
+                        alert("音訊轉換失敗。");
+                    }
+                    btn.innerText = originalText;
+                    btn.disabled = false;
+                }, 50);
+                
+            } catch (e) {
+                console.error(e);
+                alert("匯出失敗，發生未知的編碼錯誤。");
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+
+        function audioBufferToWav(buffer) {
+            const numOfChan = buffer.numberOfChannels;
+            const length = buffer.length * numOfChan * 2; 
+            const arrayBuffer = new ArrayBuffer(44 + length);
+            const view = new DataView(arrayBuffer);
+
+            function setString(offset, string) {
+                for (let i = 0; i < string.length; i++) {
+                    view.setUint8(offset + i, string.charCodeAt(i));
+                }
+            }
+
+            setString(0, 'RIFF'); view.setUint32(4, 36 + length, true); setString(8, 'WAVE');
+            setString(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); 
+            view.setUint16(22, numOfChan, true); view.setUint32(24, buffer.sampleRate, true); 
+            view.setUint32(28, buffer.sampleRate * 2 * numOfChan, true); 
+            view.setUint16(32, numOfChan * 2, true); view.setUint16(34, 16, true); 
+            setString(36, 'data'); view.setUint32(40, length, true); 
+
+            const channelData = buffer.getChannelData(0); 
+            let viewOffset = 44;
+            for (let i = 0; i < buffer.length; i++) {
+                let sample = Math.max(-1, Math.min(1, channelData[i]));
+                sample = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
+                view.setInt16(viewOffset, sample, true); 
+                viewOffset += 2;
+            }
+            return new Blob([view], { type: 'audio/wav' });
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
